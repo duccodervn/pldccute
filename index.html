@@ -406,6 +406,16 @@
       animation: slideFadeIn 0.35s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
+    /* Smooth Card Transition for Single-Question Focus Mode */
+    .card-slide-enter {
+      animation: cardSlideIn 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes cardSlideIn {
+      from { opacity: 0; transform: translateX(24px) scale(0.985); }
+      to { opacity: 1; transform: translateX(0) scale(1); }
+    }
+
     /* Custom Toast & Modal */
     .toast-box {
       position: fixed;
@@ -586,15 +596,18 @@
       </nav>
     </header>
 
-    <!-- VIEW 1: TRẮC NGHIỆM (CHỌN TỚI KHI CÓ ĐÁP ÁN ĐÚNG) -->
+    <!-- VIEW 1: TRẮC NGHIỆM (CHỌN TỚI KHI CÓ ĐÁP ÁN ĐÚNG - TỪNG CÂU MỘT) -->
     <section id="view-quiz" class="view-section active space-y-4">
-      <div class="glass-card p-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2">
-          <button type="button" data-qfilter="all" onclick="setQuizFilter('all')" class="pill-btn active px-3.5 py-1.5 text-xs font-extrabold">Tất cả</button>
-          <button type="button" data-qfilter="unsolved" onclick="setQuizFilter('unsolved')" class="pill-btn px-3.5 py-1.5 text-xs font-extrabold">Chưa làm</button>
-          <button type="button" data-qfilter="solved" onclick="setQuizFilter('solved')" class="pill-btn px-3.5 py-1.5 text-xs font-extrabold">Đã thuộc</button>
-          <button type="button" data-qfilter="wrong" onclick="setQuizFilter('wrong')" class="pill-btn px-3.5 py-1.5 text-xs font-extrabold">Hay nhầm</button>
-          <button type="button" onclick="confirmResetQuiz()" class="pill-btn px-3.5 py-1.5 text-xs font-bold" style="color: var(--danger);">🔄 Làm mới</button>
+      <div class="glass-card p-3.5 sm:p-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <button type="button" data-qfilter="all" onclick="setQuizFilter('all')" class="pill-btn active px-3 py-1.5 text-xs font-extrabold">Tất cả</button>
+          <button type="button" data-qfilter="unsolved" onclick="setQuizFilter('unsolved')" class="pill-btn px-3 py-1.5 text-xs font-extrabold">Chưa làm</button>
+          <button type="button" data-qfilter="solved" onclick="setQuizFilter('solved')" class="pill-btn px-3 py-1.5 text-xs font-extrabold">Đã thuộc</button>
+          <button type="button" data-qfilter="wrong" onclick="setQuizFilter('wrong')" class="pill-btn px-3 py-1.5 text-xs font-extrabold">Hay nhầm</button>
+          <button type="button" id="btnAutoNext" onclick="toggleAutoNext()" class="audio-chip is-active" title="Tự động chuyển sang câu tiếp theo sau khi chọn đúng">
+            ⚡ Tự chuyển câu
+          </button>
+          <button type="button" onclick="confirmResetQuiz()" class="pill-btn px-3 py-1.5 text-xs font-bold" style="color: var(--danger);">🔄 Làm mới</button>
         </div>
 
         <div class="relative flex-1 max-w-md">
@@ -1237,14 +1250,20 @@
       },
       quizFilter: 'all',
       quizSearch: '',
+      quizIndex: 0,
+      autoNext: true,
+      quizNavOpen: false,
       quizProgress: {},
       wrongBank: [],
       combo: 0,
+      fillIndex: 0,
       fillAnswers: {},
+      caseIndex: 0,
       caseProgress: {},
       exam: null
     };
     let examTimerInterval = null;
+    let autoNextTimer = null;
 
     function loadState() {
       try {
@@ -1265,10 +1284,14 @@
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
           theme: state.theme,
           audio: state.audio,
+          quizIndex: state.quizIndex,
+          autoNext: state.autoNext,
           quizProgress: state.quizProgress,
           wrongBank: state.wrongBank,
           combo: state.combo,
+          fillIndex: state.fillIndex,
           fillAnswers: state.fillAnswers,
+          caseIndex: state.caseIndex,
           caseProgress: state.caseProgress
         }));
       } catch (e) {}
@@ -1277,49 +1300,54 @@
     // =========================================================================
     // 4. ANIME WAIFU MASCOT REACTIONS & SAKURA PARTICLES
     // =========================================================================
-    const NEKO_LINES = {
+    const MASCOT_QUOTES = {
       neutral: [
         'Nyaa~ Cùng chinh phục 10 điểm PLĐC nào Senpai! (ﾉ◕ヮ◕)ﾉ*:･ﾟ✧',
-        'Bấm chọn đáp án tới khi tìm ra chân lý nhé Senpai~ ♡',
-        'Hôm nay Senpai học chăm chỉ quá đi! Cố lên nào! (≧◡≦)'
+        'Hôm nay Senpai học chăm quá đi mất! Bé luôn cổ vũ cho Senpai nha ♡',
+        'Bấm chọn đáp án đi nào, sai thì mình chọn lại tới khi đúng nhé Senpai!'
       ],
       happy: [
-        'Yatta!! Đỉnh quá Senpai ơi! Chuẩn không cần chỉnh luôn! ✨(★^O^★)',
-        'Sugoi ne~! Kiến thức pháp luật của Senpai siêu đỉnh! 💖',
-        'Hoan hô! Đúng rồi nè, thưởng cho Senpai một trái tim! (っ˘з(˘⌣˘ ) ♡'
+        'Yatta~! Đúng rồi nè Senpai giỏi quá đi mất! (★^O^★)',
+        'Sugoi! Kiến thức PLĐC của Senpai đỉnh thật sự luôn đó ♡',
+        'Hoan hô! Thêm một câu đã nằm gọn trong đầu Senpai rồi nè~ ✨'
       ],
       shy: [
-        'Ối, gần đúng rồi Senpai ơi! Thử chọn đáp án khác xem sao nha~ (>﹏<)',
-        'Huhu sai mất tiêu rồi, đừng nản lòng, chọn lại tới khi đúng nào! (｡•́︿•̀｡)',
-        'Mou~ Đọc kỹ lại đề một chút nhé Senpai! Bé tin Senpai làm được! 💪'
+        'Ối, chưa đúng rồi kìa Senpai ơi! Thử chọn đáp án khác xem sao nha >.<',
+        'Huhu suýt nữa thì đúng rồi, Senpai đọc kỹ lại câu hỏi một chút nhé!',
+        'Đừng lo nha Senpai, chọn lại tới khi tìm ra chân lý nào~ (｡•́︿•̀｡)'
       ],
       pet: [
-        'Nyaa~ Cảm ơn Senpai đã xoa đầu bé nha! Hạnh phúc quá đi~ (=^･ω･^=)♡',
-        'Meow~ Senpai xoa đầu êm quá, chúc Senpai thi đạt điểm A+ nhé! ✨',
-        'Kyaa~ Ngại quá đi mất! Học tiếp thôi nào Senpai ơi~ (⁄ ⁄>⁄ ▽ ⁄<⁄ ⁄)'
+        'Nyaa~! Cảm ơn Senpai đã xoa đầu bé nha! Cố lên nào~ ♡',
+        'Meow meow~ Được Senpai khen thích quá đi mất! (≧◡≦)',
+        'Neko-chan truyền toàn bộ may mắn thi qua môn cho Senpai nè! ✨'
       ]
     };
 
     let mascotResetTimer = null;
 
-    function setMascotMood(mood, customQuote = null) {
+    function setMascotMood(mood, customText = null) {
       const avatar = document.getElementById('nekoAvatar');
       const speech = document.getElementById('nekoSpeech');
-      if (!avatar || !speech) return;
-
-      avatar.classList.remove('mood-happy', 'mood-shy', 'mood-pet');
-      if (mood !== 'neutral') {
-        avatar.classList.add(`mood-${mood}`);
+      if (avatar) {
+        avatar.classList.remove('mood-happy', 'mood-shy', 'mood-pet');
+        if (mood !== 'neutral') {
+          void avatar.offsetWidth;
+          avatar.classList.add(`mood-${mood}`);
+        }
       }
-
-      const lines = NEKO_LINES[mood] || NEKO_LINES.neutral;
-      speech.textContent = customQuote || lines[Math.floor(Math.random() * lines.length)];
-
+      if (speech) {
+        if (customText) {
+          speech.textContent = customText;
+        } else {
+          const pool = MASCOT_QUOTES[mood] || MASCOT_QUOTES.neutral;
+          speech.textContent = pool[Math.floor(Math.random() * pool.length)];
+        }
+      }
       clearTimeout(mascotResetTimer);
       if (mood !== 'neutral') {
         mascotResetTimer = setTimeout(() => {
-          avatar.classList.remove('mood-happy', 'mood-shy', 'mood-pet');
-        }, 3200);
+          if (avatar) avatar.classList.remove('mood-happy', 'mood-shy', 'mood-pet');
+        }, 2200);
       }
     }
 
@@ -1331,17 +1359,17 @@
     }
 
     function spawnFloatingHearts(count = 3) {
-      const container = document.getElementById('nekoAvatar');
-      if (!container) return;
-      const rect = container.getBoundingClientRect();
-      const icons = ['💖', '✨', '🌸', '💕'];
+      const avatar = document.getElementById('nekoAvatar');
+      if (!avatar) return;
+      const rect = avatar.getBoundingClientRect();
+      const icons = ['💖', '🌸', '✨', '💕'];
       for (let i = 0; i < count; i++) {
         const el = document.createElement('div');
-        el.textContent = icons[i % icons.length];
+        el.textContent = icons[Math.floor(Math.random() * icons.length)];
         el.style.position = 'fixed';
-        el.style.left = `${rect.left + 20 + Math.random() * 50}px`;
+        el.style.left = `${rect.left + rect.width * (0.25 + Math.random() * 0.5)}px`;
         el.style.top = `${rect.top + 10}px`;
-        el.style.fontSize = '18px';
+        el.style.fontSize = `${14 + Math.random() * 8}px`;
         el.style.pointerEvents = 'none';
         el.style.zIndex = '9999';
         el.style.transition = 'all 1.1s cubic-bezier(0.22, 1, 0.36, 1)';
@@ -1358,13 +1386,13 @@
       const layer = document.getElementById('sakuraLayer');
       if (!layer) return;
       layer.innerHTML = '';
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0; i < 18; i++) {
         const petal = document.createElement('div');
         petal.className = 'sakura-petal';
         const size = 9 + Math.random() * 9;
         petal.style.width = `${size}px`;
         petal.style.height = `${size * 0.72}px`;
-        petal.style.left = `${Math.random() * 100}vw`;
+        petal.style.left = `${Math.random() * 100}%`;
         petal.style.animationDuration = `${9 + Math.random() * 10}s`;
         petal.style.animationDelay = `${-Math.random() * 15}s`;
         layer.appendChild(petal);
@@ -1372,17 +1400,17 @@
     }
 
     // =========================================================================
-    // 5. UI CONTROLS: THEME, AUDIO TOGGLES, TABS, TOAST & MODAL
+    // 5. THEME, AUDIO CONTROLS, STATS, TABS & MODAL HELPERS
     // =========================================================================
     function applyTheme() {
-      document.documentElement.setAttribute('data-theme', state.theme);
+      document.documentElement.setAttribute('data-theme', state.theme || 'dark');
       const label = document.getElementById('themeLabel');
       const icon = document.getElementById('themeIcon');
-      if (label) label.textContent = state.theme === 'dark' ? 'Dark' : 'Sakura';
+      if (label) label.textContent = state.theme === 'light' ? 'Sakura' : 'Dark';
       if (icon) {
-        icon.innerHTML = state.theme === 'dark'
-          ? '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>'
-          : '<circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>';
+        icon.innerHTML = state.theme === 'light'
+          ? '<circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>'
+          : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
       }
     }
 
@@ -1391,120 +1419,137 @@
       state.theme = state.theme === 'dark' ? 'light' : 'dark';
       applyTheme();
       saveState();
-    }
-
-    function updateAudioButtonsUI() {
-      const btnSFX = document.getElementById('btnToggleSFX');
-      const btnVoice = document.getElementById('btnToggleVoice');
-      const btnBGM = document.getElementById('btnToggleBGM');
-      if (btnSFX) btnSFX.classList.toggle('is-active', state.audio.sfx);
-      if (btnVoice) btnVoice.classList.toggle('is-active', state.audio.voice);
-      if (btnBGM) btnBGM.classList.toggle('is-active', state.audio.bgm);
+      showToast(state.theme === 'light' ? '🌸 Đã bật giao diện Sakura Light!' : '🌙 Đã bật giao diện Dark Velvet!');
     }
 
     function toggleAudio(channel) {
       state.audio[channel] = !state.audio[channel];
-      updateAudioButtonsUI();
-      saveState();
-
       if (channel === 'sfx' && state.audio.sfx) {
         KawaiiAudio.playSFX('pop');
-      }
-      if (channel === 'voice') {
-        if (state.audio.voice) {
-          KawaiiAudio.speak('pet');
-          showToast('Đã bật giọng nói Anime Tiếng Việt! ♡');
-        } else {
-          if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-          showToast('Đã tắt giọng nói Neko-chan');
-        }
       }
       if (channel === 'bgm') {
         if (state.audio.bgm) {
           KawaiiAudio.startBGM();
-          showToast('Đã bật hộp nhạc nền Sakura ♪');
+          showToast('🎵 Đã bật hộp nhạc nền Sakura!');
         } else {
           KawaiiAudio.stopBGM();
-          showToast('Đã tắt nhạc nền');
+          showToast('🔇 Đã tắt nhạc nền');
         }
       }
+      updateAudioButtonsUI();
+      saveState();
     }
 
-    function showToast(msg) {
-      const el = document.getElementById('toastBox');
-      if (!el) return;
-      el.textContent = msg;
-      el.classList.add('show');
-      clearTimeout(el._timer);
-      el._timer = setTimeout(() => el.classList.remove('show'), 2600);
-    }
-
-    function showModal({ title, body, confirmText = 'Đồng ý', cancelText = 'Hủy', onConfirm }) {
-      const overlay = document.getElementById('modalOverlay');
-      document.getElementById('modalTitle').textContent = title;
-      document.getElementById('modalBody').textContent = body;
-      const btnOk = document.getElementById('modalConfirmBtn');
-      const btnCancel = document.getElementById('modalCancelBtn');
-      btnOk.textContent = confirmText;
-      btnCancel.textContent = cancelText;
-      overlay.classList.add('open');
-
-      btnCancel.onclick = () => {
-        KawaiiAudio.playSFX('pop');
-        overlay.classList.remove('open');
-      };
-      btnOk.onclick = () => {
-        KawaiiAudio.playSFX('pop');
-        overlay.classList.remove('open');
-        if (onConfirm) onConfirm();
-      };
-    }
-
-    function switchTab(tab) {
-      KawaiiAudio.playSFX('pop');
-      state.activeTab = tab;
-
-      document.querySelectorAll('.tab-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.tab === tab);
-      });
-      document.querySelectorAll('.view-section').forEach(sec => {
-        sec.classList.toggle('active', sec.id === `view-${tab}`);
-      });
-
-      if (tab === 'quiz') renderQuizView();
-      if (tab === 'exam') renderExamView();
-      if (tab === 'fill') renderFillView();
-      if (tab === 'cases') renderCasesView();
+    function updateAudioButtonsUI() {
+      const sfxBtn = document.getElementById('btnToggleSFX');
+      const voiceBtn = document.getElementById('btnToggleVoice');
+      const bgmBtn = document.getElementById('btnToggleBGM');
+      if (sfxBtn) sfxBtn.classList.toggle('is-active', !!state.audio.sfx);
+      if (voiceBtn) voiceBtn.classList.toggle('is-active', !!state.audio.voice);
+      if (bgmBtn) bgmBtn.classList.toggle('is-active', !!state.audio.bgm);
     }
 
     function updateHeaderStats() {
-      const totalQ = QUIZ_BANK.length;
-      const solvedQ = Object.values(state.quizProgress).filter(p => p && p.solved).length;
-      const pct = Math.round((solvedQ / totalQ) * 100);
+      const total = QUIZ_BANK.length;
+      const mastered = Object.values(state.quizProgress).filter(p => p && p.solved).length;
+      const wrongCount = state.wrongBank.length;
+      const pct = total > 0 ? Math.round((mastered / total) * 100) : 0;
 
-      const statMastered = document.getElementById('statMastered');
-      const statTotal = document.getElementById('statTotal');
-      const statWrong = document.getElementById('statWrong');
-      const statCombo = document.getElementById('statCombo');
-      const affinityFill = document.getElementById('affinityFill');
-      const affinityPct = document.getElementById('affinityPct');
-      const tabBadgeQuiz = document.getElementById('tabBadgeQuiz');
+      const elMastered = document.getElementById('statMastered');
+      const elTotal = document.getElementById('statTotal');
+      const elWrong = document.getElementById('statWrong');
+      const elCombo = document.getElementById('statCombo');
+      const elBadge = document.getElementById('tabBadgeQuiz');
+      const elFill = document.getElementById('affinityFill');
+      const elPct = document.getElementById('affinityPct');
 
-      if (statMastered) statMastered.textContent = solvedQ;
-      if (statTotal) statTotal.textContent = totalQ;
-      if (statWrong) statWrong.textContent = state.wrongBank.length;
-      if (statCombo) statCombo.textContent = state.combo;
-      if (affinityFill) affinityFill.style.width = `${Math.max(6, pct)}%`;
-      if (affinityPct) affinityPct.textContent = `${pct}%`;
-      if (tabBadgeQuiz) tabBadgeQuiz.textContent = `${solvedQ}/${totalQ}`;
+      if (elMastered) elMastered.textContent = mastered;
+      if (elTotal) elTotal.textContent = total;
+      if (elWrong) elWrong.textContent = wrongCount;
+      if (elCombo) elCombo.textContent = state.combo || 0;
+      if (elBadge) elBadge.textContent = `${mastered}/${total}`;
+      if (elFill) elFill.style.width = `${Math.max(6, pct)}%`;
+      if (elPct) elPct.textContent = `${pct}%`;
+    }
+
+    function switchTab(tabName) {
+      KawaiiAudio.playSFX('pop');
+      clearTimeout(autoNextTimer);
+      state.activeTab = tabName;
+
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tab === tabName);
+      });
+      document.querySelectorAll('.view-section').forEach(sec => {
+        sec.classList.toggle('active', sec.id === `view-${tabName}`);
+      });
+
+      if (tabName === 'quiz') renderQuizView();
+      else if (tabName === 'exam') renderExamView();
+      else if (tabName === 'fill') renderFillView();
+      else if (tabName === 'cases') renderCasesView();
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const box = document.getElementById('toastBox');
+      if (!box) return;
+      box.textContent = msg;
+      box.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        box.classList.remove('show');
+      }, 2400);
+    }
+
+    function showModal({ title, body, confirmText = 'Đồng ý', onConfirm }) {
+      const overlay = document.getElementById('modalOverlay');
+      const titleEl = document.getElementById('modalTitle');
+      const bodyEl = document.getElementById('modalBody');
+      const cancelBtn = document.getElementById('modalCancelBtn');
+      const confirmBtn = document.getElementById('modalConfirmBtn');
+      if (!overlay) return;
+
+      titleEl.textContent = title;
+      bodyEl.textContent = body;
+      confirmBtn.textContent = confirmText;
+      overlay.classList.add('open');
+
+      const close = () => overlay.classList.remove('open');
+      cancelBtn.onclick = () => {
+        KawaiiAudio.playSFX('pop');
+        close();
+      };
+      confirmBtn.onclick = () => {
+        KawaiiAudio.playSFX('pop');
+        close();
+        if (typeof onConfirm === 'function') onConfirm();
+      };
     }
 
     // =========================================================================
-    // 6. TAB 1: TRẮC NGHIỆM (CHỌN TỚI KHI CÓ ĐÁP ÁN ĐÚNG)
+    // 6. TAB 1: TRẮC NGHIỆM (CHỌN TỚI KHI CÓ ĐÁP ÁN ĐÚNG - TỪNG CÂU MỘT)
     // =========================================================================
+    function getFilteredQuizList() {
+      return QUIZ_BANK.filter(item => {
+        const prog = state.quizProgress[item.id] || { wrongIndices: [], solved: false };
+        if (state.quizFilter === 'unsolved' && prog.solved) return false;
+        if (state.quizFilter === 'solved' && !prog.solved) return false;
+        if (state.quizFilter === 'wrong' && !state.wrongBank.includes(item.id)) return false;
+
+        if (state.quizSearch) {
+          const hay = `${item.q} ${item.options.join(' ')} ${item.part}`.toLowerCase();
+          if (!hay.includes(state.quizSearch)) return false;
+        }
+        return true;
+      });
+    }
+
     function setQuizFilter(filter) {
       KawaiiAudio.playSFX('pop');
+      clearTimeout(autoNextTimer);
       state.quizFilter = filter;
+      state.quizIndex = 0;
       document.querySelectorAll('[data-qfilter]').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.qfilter === filter);
       });
@@ -1512,7 +1557,38 @@
     }
 
     function handleQuizSearch(val) {
+      clearTimeout(autoNextTimer);
       state.quizSearch = val.trim().toLowerCase();
+      state.quizIndex = 0;
+      renderQuizView();
+    }
+
+    function toggleAutoNext() {
+      KawaiiAudio.playSFX('pop');
+      state.autoNext = !state.autoNext;
+      updateAutoNextUI();
+      saveState();
+      showToast(state.autoNext ? '⚡ Đã bật tự động qua câu khi chọn đúng!' : '⏸️ Đã tắt tự động chuyển câu');
+    }
+
+    function updateAutoNextUI() {
+      const btn = document.getElementById('btnAutoNext');
+      if (btn) btn.classList.toggle('is-active', state.autoNext);
+    }
+
+    function toggleQuizNavDrawer() {
+      KawaiiAudio.playSFX('pop');
+      state.quizNavOpen = !state.quizNavOpen;
+      renderQuizView();
+    }
+
+    function goToQuizQuestion(newIdx) {
+      KawaiiAudio.playSFX('pop');
+      clearTimeout(autoNextTimer);
+      const list = getFilteredQuizList();
+      if (list.length === 0) return;
+      state.quizIndex = Math.max(0, Math.min(newIdx, list.length - 1));
+      saveState();
       renderQuizView();
     }
 
@@ -1522,9 +1598,11 @@
         body: 'Toàn bộ lịch sử đã chọn ở phần Trắc nghiệm và sổ câu hay sai sẽ được đặt lại từ đầu để Senpai ôn luyện lại nhé!',
         confirmText: 'Làm mới ngay',
         onConfirm: () => {
+          clearTimeout(autoNextTimer);
           state.quizProgress = {};
           state.wrongBank = [];
           state.combo = 0;
+          state.quizIndex = 0;
           saveState();
           updateHeaderStats();
           renderQuizView();
@@ -1538,18 +1616,7 @@
       const container = document.getElementById('quizListContainer');
       if (!container) return;
 
-      const filtered = QUIZ_BANK.filter(item => {
-        const prog = state.quizProgress[item.id] || { wrongIndices: [], solved: false };
-        if (state.quizFilter === 'unsolved' && prog.solved) return false;
-        if (state.quizFilter === 'solved' && !prog.solved) return false;
-        if (state.quizFilter === 'wrong' && !state.wrongBank.includes(item.id)) return false;
-
-        if (state.quizSearch) {
-          const hay = `${item.q} ${item.options.join(' ')} ${item.part}`.toLowerCase();
-          if (!hay.includes(state.quizSearch)) return false;
-        }
-        return true;
-      });
+      const filtered = getFilteredQuizList();
 
       if (filtered.length === 0) {
         container.innerHTML = `
@@ -1562,69 +1629,130 @@
         return;
       }
 
+      if (state.quizIndex >= filtered.length) {
+        state.quizIndex = filtered.length - 1;
+      }
+      if (state.quizIndex < 0) state.quizIndex = 0;
+
+      const idx = state.quizIndex;
+      const item = filtered[idx];
       const letters = ['A', 'B', 'C', 'D', 'E'];
-      container.innerHTML = filtered.map((item, idx) => {
-        const prog = state.quizProgress[item.id] || { wrongIndices: [], solved: false };
-        const isInWrong = state.wrongBank.includes(item.id);
-        const attempts = prog.wrongIndices.length + (prog.solved ? 1 : 0);
+      const prog = state.quizProgress[item.id] || { wrongIndices: [], solved: false };
+      const isInWrong = state.wrongBank.includes(item.id);
+      const attempts = prog.wrongIndices.length + (prog.solved ? 1 : 0);
+      const progressPct = Math.round(((idx + 1) / filtered.length) * 100);
 
-        const optionsHtml = item.options.map((optText, optIdx) => {
-          const isWrong = prog.wrongIndices.includes(optIdx);
-          const isCorrect = prog.solved && optIdx === item.correct;
-          let cls = 'option-btn';
-          if (isCorrect) cls += ' is-correct';
-          else if (isWrong) cls += ' is-wrong';
+      const optionsHtml = item.options.map((optText, optIdx) => {
+        const isWrong = prog.wrongIndices.includes(optIdx);
+        const isCorrect = prog.solved && optIdx === item.correct;
+        let cls = 'option-btn';
+        if (isCorrect) cls += ' is-correct';
+        else if (isWrong) cls += ' is-wrong';
 
-          let badgeIcon = letters[optIdx] || (optIdx + 1);
-          if (isCorrect) badgeIcon = '✓';
-          else if (isWrong) badgeIcon = '✕';
-
-          return `
-            <button type="button"
-              id="opt_${item.id}_${optIdx}"
-              class="${cls}"
-              ${(prog.solved || isWrong) ? 'disabled' : ''}
-              onclick="handleQuizOptionClick('${item.id}', ${optIdx})">
-              <span class="opt-badge">${badgeIcon}</span>
-              <span class="flex-1 leading-relaxed">${optText}</span>
-            </button>
-          `;
-        }).join('');
+        let badgeIcon = letters[optIdx] || (optIdx + 1);
+        if (isCorrect) badgeIcon = '✓';
+        else if (isWrong) badgeIcon = '✕';
 
         return `
-          <article class="glass-card p-5 sm:p-6 transition-all" id="card_${item.id}">
-            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="px-2.5 py-1 rounded-full text-xs font-extrabold" style="background: rgba(255,94,158,0.16); color: var(--accent-pink); border: 1px solid rgba(255,94,158,0.28);">
-                  Câu ${idx + 1}
-                </span>
-                <span class="text-xs font-semibold px-2.5 py-1 rounded-full" style="background: rgba(168,85,247,0.12); color: var(--text-muted);">
-                  ${item.part}
-                </span>
-                ${isInWrong ? `<span class="text-xs font-bold px-2.5 py-1 rounded-full" style="background: rgba(251,113,133,0.16); color: var(--danger);">Hay nhầm</span>` : ''}
-              </div>
-              <div class="text-xs font-bold" style="color: ${prog.solved ? 'var(--success)' : 'var(--text-muted)'}">
-                ${prog.solved ? `✓ Đã chinh phục (${attempts} lần chọn)` : (prog.wrongIndices.length > 0 ? `Đã loại ${prog.wrongIndices.length} đáp án sai — Chọn tiếp!` : 'Chưa trả lời')}
-              </div>
-            </div>
-
-            <h3 class="text-base sm:text-lg font-bold leading-snug mb-4">${item.q}</h3>
-
-            <div class="grid grid-cols-1 gap-2.5">
-              ${optionsHtml}
-            </div>
-
-            ${prog.solved ? `
-              <div class="exp-drawer mt-4 p-4 rounded-2xl" style="background: rgba(52,211,153,0.12); border: 1px solid rgba(52,211,153,0.32);">
-                <div class="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider mb-1" style="color: var(--success);">
-                  <span>✨ Giải thích căn cứ PLĐC</span>
-                </div>
-                <p class="text-sm leading-relaxed" style="color: var(--text-main);">${item.exp}</p>
-              </div>
-            ` : ''}
-          </article>
+          <button type="button"
+            id="opt_${item.id}_${optIdx}"
+            class="${cls}"
+            ${(prog.solved || isWrong) ? 'disabled' : ''}
+            onclick="handleQuizOptionClick('${item.id}', ${optIdx})">
+            <span class="opt-badge">${badgeIcon}</span>
+            <span class="flex-1 leading-relaxed">${optText}</span>
+          </button>
         `;
       }).join('');
+
+      const quickGridHtml = state.quizNavOpen ? `
+        <div class="exp-drawer p-4 rounded-2xl mb-4" style="background: var(--glass-bg-strong); border: 1px solid var(--glass-border);">
+          <div class="flex items-center justify-between mb-2.5">
+            <span class="text-xs font-extrabold" style="color: var(--accent-pink);">🗺️ Bảng chọn nhanh (${filtered.length} câu)</span>
+            <span class="text-[11px] font-bold" style="color: var(--text-muted);">Xanh: Đã thuộc • Đỏ: Hay nhầm</span>
+          </div>
+          <div class="grid grid-cols-8 sm:grid-cols-12 md:grid-cols-15 gap-1.5 max-h-48 overflow-y-auto pr-1">
+            ${filtered.map((qItem, qIdx) => {
+              const qProg = state.quizProgress[qItem.id] || {};
+              const isCurr = qIdx === idx;
+              let st = 'background: var(--glass-bg); border: 1px solid var(--glass-border); color: var(--text-main);';
+              if (isCurr) st = 'background: linear-gradient(135deg, var(--accent-pink), var(--accent-purple)); color: #fff; border: none; transform: scale(1.06);';
+              else if (qProg.solved) st = 'background: rgba(52,211,153,0.22); border: 1px solid var(--success); color: var(--success);';
+              else if (state.wrongBank.includes(qItem.id)) st = 'background: rgba(251,113,133,0.2); border: 1px solid var(--danger); color: var(--danger);';
+              return `<button type="button" onclick="goToQuizQuestion(${qIdx})" class="h-8 rounded-lg text-xs font-extrabold transition-all hover:scale-105" style="${st}">${qIdx + 1}</button>`;
+            }).join('')}
+          </div>
+        </div>
+      ` : '';
+
+      container.innerHTML = `
+        <article class="glass-card p-5 sm:p-7 card-slide-enter" id="card_${item.id}">
+          <!-- Top Stepper & Progress -->
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-3 py-1 rounded-full text-xs sm:text-sm font-black text-white shadow" style="background: linear-gradient(135deg, var(--accent-pink), var(--accent-purple));">
+                Câu ${idx + 1} / ${filtered.length}
+              </span>
+              <span class="text-xs font-semibold px-2.5 py-1 rounded-full" style="background: rgba(168,85,247,0.14); color: var(--text-muted);">
+                ${item.part}
+              </span>
+              ${isInWrong ? `<span class="text-xs font-bold px-2.5 py-1 rounded-full" style="background: rgba(251,113,133,0.16); color: var(--danger);">Hay nhầm</span>` : ''}
+            </div>
+
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-bold hidden sm:inline" style="color: ${prog.solved ? 'var(--success)' : 'var(--text-muted)'}">
+                ${prog.solved ? `✓ Đã thuộc (${attempts} lần)` : (prog.wrongIndices.length > 0 ? `Đã loại ${prog.wrongIndices.length} câu sai` : 'Chọn tới khi đúng')}
+              </span>
+              <button type="button" onclick="toggleQuizNavDrawer()" class="pill-btn px-3 py-1 text-xs font-extrabold">
+                ${state.quizNavOpen ? '✕ Đóng bảng câu' : '🔢 Chọn nhanh câu'}
+              </button>
+            </div>
+          </div>
+
+          <!-- Progress Track -->
+          <div class="w-full h-1.5 rounded-full overflow-hidden mb-4" style="background: rgba(255,255,255,0.1);">
+            <div class="h-full rounded-full transition-all duration-300" style="width: ${progressPct}%; background: linear-gradient(90deg, var(--accent-pink), var(--accent-purple));"></div>
+          </div>
+
+          ${quickGridHtml}
+
+          <!-- Question Text -->
+          <h3 class="text-base sm:text-xl font-extrabold leading-relaxed mb-5">${item.q}</h3>
+
+          <!-- Options -->
+          <div class="grid grid-cols-1 gap-3">
+            ${optionsHtml}
+          </div>
+
+          <!-- Explanation Drawer -->
+          ${prog.solved ? `
+            <div class="exp-drawer mt-5 p-4 rounded-2xl" style="background: rgba(52,211,153,0.13); border: 1px solid rgba(52,211,153,0.34);">
+              <div class="flex items-center justify-between gap-2 mb-1">
+                <span class="text-xs font-extrabold uppercase tracking-wider" style="color: var(--success);">✨ Giải thích căn cứ PLĐC</span>
+                ${state.autoNext && idx < filtered.length - 1 ? `<span class="text-[11px] font-bold animate-pulse" style="color: var(--accent-pink);">⚡ Tự chuyển câu sau 1.4s...</span>` : ''}
+              </div>
+              <p class="text-sm leading-relaxed" style="color: var(--text-main);">${item.exp}</p>
+            </div>
+          ` : ''}
+
+          <!-- Bottom Navigation Bar (Prev / Next) -->
+          <div class="flex items-center justify-between gap-3 mt-6 pt-4" style="border-top: 1px solid var(--glass-border);">
+            <button type="button" onclick="goToQuizQuestion(${idx - 1})" ${idx === 0 ? 'disabled' : ''}
+              class="pill-btn px-4 sm:px-5 py-2.5 text-xs sm:text-sm font-extrabold flex items-center gap-1.5 ${idx === 0 ? 'opacity-40 cursor-not-allowed' : ''}">
+              ← Câu trước
+            </button>
+
+            <span class="text-[11px] font-bold hidden md:inline" style="color: var(--text-muted);">
+              Mẹo: Dùng phím mũi tên ◀ ▶ trên bàn phím để chuyển câu siêu nhanh!
+            </span>
+
+            <button type="button" onclick="goToQuizQuestion(${idx + 1})" ${idx >= filtered.length - 1 ? 'disabled' : ''}
+              class="pill-btn ${prog.solved ? 'active' : ''} px-5 sm:px-6 py-2.5 text-xs sm:text-sm font-extrabold flex items-center gap-1.5 ${idx >= filtered.length - 1 ? 'opacity-40 cursor-not-allowed' : ''}">
+              ${idx >= filtered.length - 1 ? '🎉 Hết danh sách' : 'Câu tiếp theo →'}
+            </button>
+          </div>
+        </article>
+      `;
     }
 
     function handleQuizOptionClick(qId, optIdx) {
@@ -1637,6 +1765,8 @@
       const prog = state.quizProgress[qId];
       if (prog.solved || prog.wrongIndices.includes(optIdx)) return;
 
+      clearTimeout(autoNextTimer);
+
       if (optIdx === item.correct) {
         prog.solved = true;
         state.combo += 1;
@@ -1644,6 +1774,21 @@
         KawaiiAudio.speak('correct');
         setMascotMood('happy');
         spawnFloatingHearts(2);
+
+        saveState();
+        updateHeaderStats();
+        renderQuizView();
+
+        if (state.autoNext) {
+          const list = getFilteredQuizList();
+          if (state.quizIndex < list.length - 1) {
+            autoNextTimer = setTimeout(() => {
+              state.quizIndex += 1;
+              saveState();
+              renderQuizView();
+            }, 1450);
+          }
+        }
       } else {
         prog.wrongIndices.push(optIdx);
         state.combo = 0;
@@ -1653,13 +1798,11 @@
         KawaiiAudio.playSFX('wrong');
         KawaiiAudio.speak('wrong');
         setMascotMood('shy');
-      }
 
-      saveState();
-      updateHeaderStats();
-      renderQuizView();
+        saveState();
+        updateHeaderStats();
+        renderQuizView();
 
-      if (optIdx !== item.correct) {
         const wrongBtn = document.getElementById(`opt_${qId}_${optIdx}`);
         if (wrongBtn) {
           wrongBtn.classList.add('shake-anim');
@@ -1668,7 +1811,7 @@
     }
 
     // =========================================================================
-    // 7. TAB 2: THI THỬ 50 CÂU NGẪU NHIÊN
+    // 7. TAB 2: THI THỬ 50 CÂU NGẪU NHIÊN (TỪNG CÂU MỘT - KHÔNG CẦN LƯỚT)
     // =========================================================================
     function shuffleArray(arr) {
       const copy = [...arr];
@@ -1700,6 +1843,7 @@
 
       state.exam = {
         questions: selected,
+        currentIndex: 0,
         userAnswers: {},
         flagged: {},
         withTimer,
@@ -1743,11 +1887,28 @@
       }
     }
 
+    function goToExamQuestion(qIdx) {
+      if (!state.exam) return;
+      KawaiiAudio.playSFX('pop');
+      state.exam.currentIndex = Math.max(0, Math.min(qIdx, state.exam.questions.length - 1));
+      renderExamView();
+    }
+
     function selectExamAnswer(qIdx, optIdx) {
       if (!state.exam || state.exam.submitted) return;
       KawaiiAudio.playSFX('pop');
       state.exam.userAnswers[qIdx] = optIdx;
       renderExamView();
+
+      if (state.autoNext && qIdx < state.exam.questions.length - 1) {
+        clearTimeout(autoNextTimer);
+        autoNextTimer = setTimeout(() => {
+          if (state.exam && !state.exam.submitted && state.exam.currentIndex === qIdx) {
+            state.exam.currentIndex = qIdx + 1;
+            renderExamView();
+          }
+        }, 420);
+      }
     }
 
     function toggleExamFlag(qIdx) {
@@ -1755,12 +1916,6 @@
       KawaiiAudio.playSFX('pop');
       state.exam.flagged[qIdx] = !state.exam.flagged[qIdx];
       renderExamView();
-    }
-
-    function scrollToExamQuestion(qIdx) {
-      KawaiiAudio.playSFX('pop');
-      const el = document.getElementById(`exam_q_${qIdx}`);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 
     function confirmSubmitExam() {
@@ -1820,7 +1975,7 @@
             </div>
             <h2 class="text-xl sm:text-2xl font-extrabold mb-2">Đề Thi Thử 50 Câu Ngẫu Nhiên</h2>
             <p class="text-sm sm:text-base leading-relaxed mb-6" style="color: var(--text-muted);">
-              Hệ thống sẽ bốc ngẫu nhiên <strong>50 câu hỏi</strong> từ toàn bộ ngân hàng đề PLĐC và xáo trộn thứ tự đáp án A, B, C, D. Các câu làm sai sẽ được tự động lưu vào sổ <em>Câu hay nhầm</em> để Senpai ôn lại!
+              Hệ thống sẽ bốc ngẫu nhiên <strong>50 câu hỏi</strong> từ toàn bộ ngân hàng đề PLĐC và xáo trộn thứ tự đáp án A, B, C, D. Làm từng câu gọn gàng trên 1 khung hình, chọn xong tự nhảy qua câu tiếp theo!
             </p>
             <div class="flex flex-wrap items-center justify-center gap-3">
               <button type="button" onclick="startNewRandomExam(true)" class="pill-btn active px-6 py-3.5 text-sm sm:text-base font-extrabold">
@@ -1835,47 +1990,50 @@
         return;
       }
 
-      const { questions, userAnswers, flagged, submitted } = state.exam;
+      const { questions, currentIndex, userAnswers, flagged, submitted } = state.exam;
+      const idx = currentIndex || 0;
+      const q = questions[idx];
       const answeredCount = Object.keys(userAnswers).length;
       const letters = ['A', 'B', 'C', 'D', 'E'];
 
       let scoreSummaryHtml = '';
       if (submitted) {
         let correctCount = 0;
-        questions.forEach((q, idx) => {
-          if (userAnswers[idx] === q.correct) correctCount++;
+        questions.forEach((itemQ, i) => {
+          if (userAnswers[i] === itemQ.correct) correctCount++;
         });
         const score10 = ((correctCount / questions.length) * 10).toFixed(2);
         const passed = parseFloat(score10) >= 5.0;
 
         scoreSummaryHtml = `
-          <div class="glass-card p-6 mb-5 text-center" style="border-color: ${passed ? 'rgba(52,211,153,0.45)' : 'rgba(251,113,133,0.45)'};">
+          <div class="glass-card p-5 mb-5 text-center" style="border-color: ${passed ? 'rgba(52,211,153,0.45)' : 'rgba(251,113,133,0.45)'};">
             <div class="text-xs font-extrabold uppercase tracking-widest mb-1" style="color: var(--accent-pink);">Kết quả bài thi thử 50 câu</div>
-            <div class="text-4xl sm:text-5xl font-black my-2" style="color: ${passed ? 'var(--success)' : 'var(--danger)'};">
-              ${score10} <span class="text-lg font-bold">/ 10 điểm</span>
+            <div class="text-3xl sm:text-4xl font-black my-1.5" style="color: ${passed ? 'var(--success)' : 'var(--danger)'};">
+              ${score10} <span class="text-base font-bold">/ 10 điểm</span>
             </div>
-            <p class="text-sm sm:text-base font-semibold mb-4">
-              Đúng <strong>${correctCount}/${questions.length}</strong> câu • Sai/Bỏ trống <strong>${questions.length - correctCount}</strong> câu
+            <p class="text-xs sm:text-sm font-semibold mb-3">
+              Đúng <strong>${correctCount}/${questions.length}</strong> câu • Sai/Bỏ trống <strong>${questions.length - correctCount}</strong> câu (Bấm số câu bên phải để xem lại từng câu)
             </p>
-            <div class="flex flex-wrap justify-center gap-3">
-              <button type="button" onclick="startNewRandomExam(true)" class="pill-btn active px-5 py-2.5 text-sm font-extrabold">
-                🔄 Tạo đề 50 câu mới (45p)
+            <div class="flex flex-wrap justify-center gap-2.5">
+              <button type="button" onclick="startNewRandomExam(true)" class="pill-btn active px-4 py-2 text-xs sm:text-sm font-extrabold">
+                🔄 Đề 50 câu mới (45p)
               </button>
-              <button type="button" onclick="startNewRandomExam(false)" class="pill-btn px-5 py-2.5 text-sm font-bold">
-                🌸 Tạo đề mới (Không giờ)
+              <button type="button" onclick="startNewRandomExam(false)" class="pill-btn px-4 py-2 text-xs sm:text-sm font-bold">
+                🌸 Đề mới (Không giờ)
               </button>
             </div>
           </div>
         `;
       }
 
-      const navGridHtml = questions.map((q, idx) => {
-        const isAnswered = userAnswers[idx] !== undefined;
-        const isFlagged = !!flagged[idx];
+      const navGridHtml = questions.map((itemQ, i) => {
+        const isAnswered = userAnswers[i] !== undefined;
+        const isFlagged = !!flagged[i];
+        const isCurrent = i === idx;
         let btnStyle = 'background: var(--glass-bg-strong); border: 1px solid var(--glass-border); color: var(--text-main);';
 
         if (submitted) {
-          if (userAnswers[idx] === q.correct) {
+          if (userAnswers[i] === itemQ.correct) {
             btnStyle = 'background: rgba(52,211,153,0.22); border: 1.5px solid var(--success); color: var(--success);';
           } else {
             btnStyle = 'background: rgba(251,113,133,0.22); border: 1.5px solid var(--danger); color: var(--danger);';
@@ -1883,81 +2041,99 @@
         } else if (isFlagged) {
           btnStyle = 'background: rgba(251,191,36,0.22); border: 1.5px solid var(--warning); color: var(--warning);';
         } else if (isAnswered) {
-          btnStyle = 'background: linear-gradient(135deg, var(--accent-pink), var(--accent-purple)); border: none; color: #fff;';
+          btnStyle = 'background: rgba(168,85,247,0.32); border: 1px solid var(--accent-purple); color: #fff;';
+        }
+
+        if (isCurrent) {
+          btnStyle += ' box-shadow: 0 0 0 2px var(--accent-pink); transform: scale(1.08);';
         }
 
         return `
-          <button type="button" onclick="scrollToExamQuestion(${idx})"
-            class="h-8 rounded-lg text-xs font-extrabold transition-transform hover:scale-105"
+          <button type="button" onclick="goToExamQuestion(${i})"
+            class="h-8 rounded-lg text-xs font-extrabold transition-all hover:scale-105"
             style="${btnStyle}">
-            ${idx + 1}
+            ${i + 1}
           </button>
         `;
       }).join('');
 
-      const questionsHtml = questions.map((q, idx) => {
-        const chosen = userAnswers[idx];
-        const isFlagged = !!flagged[idx];
-
-        const optsHtml = q.options.map((optText, optIdx) => {
-          let cls = 'option-btn';
-          if (submitted) {
-            if (optIdx === q.correct) cls += ' is-correct';
-            else if (chosen === optIdx && chosen !== q.correct) cls += ' is-wrong';
-          } else if (chosen === optIdx) {
-            cls += ' is-selected';
-          }
-
-          return `
-            <button type="button" class="${cls}" ${submitted ? 'disabled' : ''} onclick="selectExamAnswer(${idx}, ${optIdx})">
-              <span class="opt-badge">${letters[optIdx] || (optIdx + 1)}</span>
-              <span class="flex-1 leading-relaxed">${optText}</span>
-            </button>
-          `;
-        }).join('');
+      const chosen = userAnswers[idx];
+      const isFlagged = !!flagged[idx];
+      const optsHtml = q.options.map((optText, optIdx) => {
+        let cls = 'option-btn';
+        if (submitted) {
+          if (optIdx === q.correct) cls += ' is-correct';
+          else if (chosen === optIdx && chosen !== q.correct) cls += ' is-wrong';
+        } else if (chosen === optIdx) {
+          cls += ' is-selected';
+        }
 
         return `
-          <article id="exam_q_${idx}" class="glass-card p-5 sm:p-6">
-            <div class="flex items-center justify-between gap-2 mb-3">
-              <div class="flex items-center gap-2">
-                <span class="px-2.5 py-1 rounded-full text-xs font-extrabold" style="background: rgba(255,94,158,0.16); color: var(--accent-pink);">
-                  Câu ${idx + 1} / 50
-                </span>
-                <span class="text-xs font-medium" style="color: var(--text-muted);">${q.part}</span>
-              </div>
-              ${!submitted ? `
-                <button type="button" onclick="toggleExamFlag(${idx})"
-                  class="px-2.5 py-1 rounded-full text-xs font-bold transition-all"
-                  style="background: ${isFlagged ? 'rgba(251,191,36,0.22)' : 'var(--glass-bg-strong)'}; color: ${isFlagged ? 'var(--warning)' : 'var(--text-muted)'}; border: 1px solid var(--glass-border);">
-                  ${isFlagged ? '🚩 Đã đánh dấu' : '🏳️ Xem lại'}
-                </button>
-              ` : `
-                <span class="text-xs font-extrabold" style="color: ${chosen === q.correct ? 'var(--success)' : 'var(--danger)'};">
-                  ${chosen === q.correct ? '✓ Đúng' : (chosen === undefined ? '○ Chưa chọn' : '✕ Sai')}
-                </span>
-              `}
-            </div>
-
-            <h3 class="text-base sm:text-lg font-bold leading-snug mb-4">${q.q}</h3>
-            <div class="grid grid-cols-1 gap-2.5">${optsHtml}</div>
-
-            ${submitted ? `
-              <div class="exp-drawer mt-4 p-3.5 rounded-2xl text-sm" style="background: rgba(168,85,247,0.12); border: 1px solid rgba(168,85,247,0.28);">
-                <strong style="color: var(--accent-pink);">Giải thích:</strong> ${q.exp}
-              </div>
-            ` : ''}
-          </article>
+          <button type="button" class="${cls}" ${submitted ? 'disabled' : ''} onclick="selectExamAnswer(${idx}, ${optIdx})">
+            <span class="opt-badge">${letters[optIdx] || (optIdx + 1)}</span>
+            <span class="flex-1 leading-relaxed">${optText}</span>
+          </button>
         `;
       }).join('');
 
       container.innerHTML = `
         ${scoreSummaryHtml}
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <div class="lg:col-span-8 space-y-4">
-            ${questionsHtml}
+          <div class="lg:col-span-8">
+            <article class="glass-card p-5 sm:p-7 card-slide-enter">
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <div class="flex items-center gap-2">
+                  <span class="px-3 py-1 rounded-full text-xs sm:text-sm font-black text-white" style="background: linear-gradient(135deg, var(--accent-pink), var(--accent-purple));">
+                    Câu ${idx + 1} / 50
+                  </span>
+                  <span class="text-xs font-medium" style="color: var(--text-muted);">${q.part}</span>
+                </div>
+                ${!submitted ? `
+                  <button type="button" onclick="toggleExamFlag(${idx})"
+                    class="px-3 py-1 rounded-full text-xs font-bold transition-all"
+                    style="background: ${isFlagged ? 'rgba(251,191,36,0.22)' : 'var(--glass-bg-strong)'}; color: ${isFlagged ? 'var(--warning)' : 'var(--text-muted)'}; border: 1px solid var(--glass-border);">
+                    ${isFlagged ? '🚩 Đã đánh dấu' : '🏳️ Xem lại'}
+                  </button>
+                ` : `
+                  <span class="text-xs font-extrabold" style="color: ${chosen === q.correct ? 'var(--success)' : 'var(--danger)'};">
+                    ${chosen === q.correct ? '✓ Đúng' : (chosen === undefined ? '○ Chưa chọn' : '✕ Sai')}
+                  </span>
+                `}
+              </div>
+
+              <h3 class="text-base sm:text-xl font-extrabold leading-relaxed mb-5">${q.q}</h3>
+              <div class="grid grid-cols-1 gap-3">${optsHtml}</div>
+
+              ${submitted ? `
+                <div class="exp-drawer mt-5 p-4 rounded-2xl text-sm" style="background: rgba(168,85,247,0.12); border: 1px solid rgba(168,85,247,0.28);">
+                  <strong style="color: var(--accent-pink);">Giải thích:</strong> ${q.exp}
+                </div>
+              ` : ''}
+
+              <div class="flex items-center justify-between gap-3 mt-6 pt-4" style="border-top: 1px solid var(--glass-border);">
+                <button type="button" onclick="goToExamQuestion(${idx - 1})" ${idx === 0 ? 'disabled' : ''}
+                  class="pill-btn px-4 sm:px-5 py-2.5 text-xs sm:text-sm font-extrabold ${idx === 0 ? 'opacity-40 cursor-not-allowed' : ''}">
+                  ← Câu trước
+                </button>
+
+                ${idx < questions.length - 1 ? `
+                  <button type="button" onclick="goToExamQuestion(${idx + 1})"
+                    class="pill-btn active px-5 sm:px-6 py-2.5 text-xs sm:text-sm font-extrabold">
+                    Câu tiếp theo →
+                  </button>
+                ` : (!submitted ? `
+                  <button type="button" onclick="confirmSubmitExam()"
+                    class="pill-btn active px-5 sm:px-6 py-2.5 text-xs sm:text-sm font-extrabold">
+                    ✨ Nộp bài ngay
+                  </button>
+                ` : `
+                  <span class="text-xs font-bold" style="color: var(--success);">Đã xem hết 50 câu</span>
+                `)}
+              </div>
+            </article>
           </div>
 
-          <aside class="lg:col-span-4 glass-card p-5 lg:sticky lg:top-4">
+          <aside class="lg:col-span-4 glass-card p-5">
             <div class="flex items-center justify-between pb-3 mb-3" style="border-bottom: 1px solid var(--glass-border);">
               <div>
                 <div class="text-xs font-bold uppercase tracking-wider" style="color: var(--text-muted);">Thời gian còn lại</div>
@@ -1988,8 +2164,16 @@
     }
 
     // =========================================================================
-    // 8. TAB 3: ĐIỀN KHUYẾT TƯƠNG TÁC (12 CÂU TRANG 1)
+    // 8. TAB 3: ĐIỀN KHUYẾT TƯƠNG TÁC (12 CÂU TRANG 1 - TỪNG CÂU MỘT)
     // =========================================================================
+    function goToFillQuestion(newIdx) {
+      KawaiiAudio.playSFX('pop');
+      clearTimeout(autoNextTimer);
+      state.fillIndex = Math.max(0, Math.min(newIdx, FILL_BLANKS_DATA.length - 1));
+      saveState();
+      renderFillView();
+    }
+
     function fillBlankNextSlot(fbId, word) {
       KawaiiAudio.playSFX('pop');
       const item = FILL_BLANKS_DATA.find(f => f.id === fbId);
@@ -2010,6 +2194,14 @@
         KawaiiAudio.playSFX('correct', 2);
         KawaiiAudio.speak('correct');
         setMascotMood('happy', 'Điền khuyết chuẩn xác 100% luôn Senpai ơi! ✨');
+        if (state.autoNext && state.fillIndex < FILL_BLANKS_DATA.length - 1) {
+          clearTimeout(autoNextTimer);
+          autoNextTimer = setTimeout(() => {
+            state.fillIndex += 1;
+            saveState();
+            renderFillView();
+          }, 1300);
+        }
       }
       renderFillView();
     }
@@ -2044,63 +2236,83 @@
       const container = document.getElementById('fillBlanksContainer');
       if (!container) return;
 
-      container.innerHTML = FILL_BLANKS_DATA.map((item, idx) => {
-        const userArr = state.fillAnswers[item.id] || new Array(item.blanks.length).fill('');
-        const isAllCorrect = item.blanks.every((ans, i) => (userArr[i] || '').trim().toLowerCase() === ans.toLowerCase());
+      const idx = Math.max(0, Math.min(state.fillIndex || 0, FILL_BLANKS_DATA.length - 1));
+      const item = FILL_BLANKS_DATA[idx];
+      const userArr = state.fillAnswers[item.id] || new Array(item.blanks.length).fill('');
+      const isAllCorrect = item.blanks.every((ans, i) => (userArr[i] || '').trim().toLowerCase() === ans.toLowerCase());
 
-        let sentenceHtml = '';
-        item.parts.forEach((partText, pIdx) => {
-          sentenceHtml += `<span>${partText}</span>`;
-          if (pIdx < item.blanks.length) {
-            const val = userArr[pIdx] || '';
-            const expected = item.blanks[pIdx];
-            const isRight = val.trim().toLowerCase() === expected.toLowerCase();
-            const isWrong = val.trim().length > 0 && !isRight;
-            const cls = `blank-input ${isRight ? 'correct' : (isWrong ? 'wrong' : '')}`;
-            const widthCh = Math.max(expected.length + 3, 12);
+      let sentenceHtml = '';
+      item.parts.forEach((partText, pIdx) => {
+        sentenceHtml += `<span>${partText}</span>`;
+        if (pIdx < item.blanks.length) {
+          const val = userArr[pIdx] || '';
+          const expected = item.blanks[pIdx];
+          const isRight = val.trim().toLowerCase() === expected.toLowerCase();
+          const isWrong = val.trim().length > 0 && !isRight;
+          const cls = `blank-input ${isRight ? 'correct' : (isWrong ? 'wrong' : '')}`;
+          const widthCh = Math.max(expected.length + 3, 12);
 
-            sentenceHtml += `<input type="text" class="${cls}" style="width: ${widthCh}ch;" value="${val.replace(/"/g, '&quot;')}" placeholder="..." onchange="updateFillBlankInput('${item.id}', ${pIdx}, this.value)" />`;
-          }
-        });
+          sentenceHtml += `<input type="text" class="${cls}" style="width: ${widthCh}ch;" value="${val.replace(/"/g, '&quot;')}" placeholder="..." onchange="updateFillBlankInput('${item.id}', ${pIdx}, this.value)" />`;
+        }
+      });
 
-        const wordBankHtml = shuffleArray(item.blanks).map(w => `
-          <button type="button" onclick="fillBlankNextSlot('${item.id}', '${w.replace(/'/g, "\\'")}')"
-            class="px-3 py-1 rounded-full text-xs font-bold transition-transform hover:scale-105"
-            style="background: rgba(255,94,158,0.14); border: 1px solid rgba(255,94,158,0.3); color: var(--text-main);">
-            + ${w}
-          </button>
-        `).join('');
+      const wordBankHtml = shuffleArray(item.blanks).map(w => `
+        <button type="button" onclick="fillBlankNextSlot('${item.id}', '${w.replace(/'/g, "\\'")}')"
+          class="px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold transition-transform hover:scale-105"
+          style="background: rgba(255,94,158,0.16); border: 1px solid rgba(255,94,158,0.34); color: var(--text-main);">
+          + ${w}
+        </button>
+      `).join('');
 
-        return `
-          <article class="glass-card p-5 sm:p-6">
-            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <span class="px-3 py-1 rounded-full text-xs font-extrabold" style="background: rgba(168,85,247,0.16); color: var(--accent-purple);">
-                Khái niệm #${idx + 1} • ${item.title}
-              </span>
-              <div class="flex items-center gap-2">
-                ${isAllCorrect ? `<span class="text-xs font-extrabold" style="color: var(--success);">✓ Hoàn chỉnh</span>` : ''}
-                <button type="button" onclick="revealFillBlank('${item.id}')" class="text-xs font-bold px-2.5 py-1 rounded-full" style="background: var(--glass-bg-strong); border: 1px solid var(--glass-border); color: var(--text-muted);">
-                  👁️ Xem đáp án
-                </button>
-              </div>
+      container.innerHTML = `
+        <article class="glass-card p-5 sm:p-7 card-slide-enter">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <span class="px-3 py-1 rounded-full text-xs sm:text-sm font-black text-white" style="background: linear-gradient(135deg, var(--accent-pink), var(--accent-purple));">
+              Khái niệm ${idx + 1} / ${FILL_BLANKS_DATA.length} • ${item.title}
+            </span>
+            <div class="flex items-center gap-2">
+              ${isAllCorrect ? `<span class="text-xs font-extrabold" style="color: var(--success);">✓ Hoàn chỉnh</span>` : ''}
+              <button type="button" onclick="revealFillBlank('${item.id}')" class="text-xs font-bold px-3 py-1.5 rounded-full" style="background: var(--glass-bg-strong); border: 1px solid var(--glass-border); color: var(--text-muted);">
+                👁️ Xem đáp án
+              </button>
             </div>
+          </div>
 
-            <p class="text-base sm:text-lg leading-loose font-medium mb-4">
-              ${sentenceHtml}
-            </p>
+          <p class="text-base sm:text-xl leading-loose font-medium mb-5">
+            ${sentenceHtml}
+          </p>
 
-            <div class="flex flex-wrap items-center gap-2 pt-3" style="border-top: 1px solid var(--glass-border);">
-              <span class="text-xs font-bold" style="color: var(--text-muted);">Từ khóa gợi ý:</span>
-              ${wordBankHtml}
-            </div>
-          </article>
-        `;
-      }).join('');
+          <div class="flex flex-wrap items-center gap-2 pt-3 mb-5" style="border-top: 1px solid var(--glass-border);">
+            <span class="text-xs font-bold" style="color: var(--text-muted);">Bấm từ khóa để điền nhanh:</span>
+            ${wordBankHtml}
+          </div>
+
+          <div class="flex items-center justify-between gap-3 pt-4" style="border-top: 1px solid var(--glass-border);">
+            <button type="button" onclick="goToFillQuestion(${idx - 1})" ${idx === 0 ? 'disabled' : ''}
+              class="pill-btn px-4 sm:px-5 py-2.5 text-xs sm:text-sm font-extrabold ${idx === 0 ? 'opacity-40 cursor-not-allowed' : ''}">
+              ← Khái niệm trước
+            </button>
+            <span class="text-xs font-extrabold" style="color: var(--text-muted);">${idx + 1} / ${FILL_BLANKS_DATA.length}</span>
+            <button type="button" onclick="goToFillQuestion(${idx + 1})" ${idx >= FILL_BLANKS_DATA.length - 1 ? 'disabled' : ''}
+              class="pill-btn ${isAllCorrect ? 'active' : ''} px-5 sm:px-6 py-2.5 text-xs sm:text-sm font-extrabold ${idx >= FILL_BLANKS_DATA.length - 1 ? 'opacity-40 cursor-not-allowed' : ''}">
+              ${idx >= FILL_BLANKS_DATA.length - 1 ? '🎉 Hết phần điền khuyết' : 'Khái niệm tiếp theo →'}
+            </button>
+          </div>
+        </article>
+      `;
     }
 
     // =========================================================================
-    // 9. TAB 4: PHÂN TÍCH TÌNH HUỐNG (CHỌN TỚI KHI ĐÚNG CẢ LỖI & TNPL)
+    // 9. TAB 4: PHÂN TÍCH TÌNH HUỐNG (TỪNG TÌNH HUỐNG MỘT)
     // =========================================================================
+    function goToCaseQuestion(newIdx) {
+      KawaiiAudio.playSFX('pop');
+      clearTimeout(autoNextTimer);
+      state.caseIndex = Math.max(0, Math.min(newIdx, CASE_STUDIES_DATA.length - 1));
+      saveState();
+      renderCasesView();
+    }
+
     function handleCaseSelect(caseId, kind, idx) {
       const item = CASE_STUDIES_DATA.find(c => c.id === caseId);
       if (!item) return;
@@ -2146,83 +2358,111 @@
       const container = document.getElementById('casesContainer');
       if (!container) return;
 
-      container.innerHTML = CASE_STUDIES_DATA.map((item, idx) => {
-        const prog = state.caseProgress[item.id] || { faultSolved: false, liabSolved: false, wrongFaults: [], wrongLiabs: [] };
-        const bothSolved = prog.faultSolved && prog.liabSolved;
+      const idx = Math.max(0, Math.min(state.caseIndex || 0, CASE_STUDIES_DATA.length - 1));
+      const item = CASE_STUDIES_DATA[idx];
+      const prog = state.caseProgress[item.id] || { faultSolved: false, liabSolved: false, wrongFaults: [], wrongLiabs: [] };
+      const bothSolved = prog.faultSolved && prog.liabSolved;
 
-        const faultButtons = item.faultOptions.map((opt, fIdx) => {
-          const isRight = prog.faultSolved && fIdx === item.correctFault;
-          const isWrong = prog.wrongFaults.includes(fIdx);
-          let cls = 'option-btn text-sm';
-          if (isRight) cls += ' is-correct';
-          else if (isWrong) cls += ' is-wrong';
-
-          return `
-            <button type="button" class="${cls}" ${(prog.faultSolved || isWrong) ? 'disabled' : ''} onclick="handleCaseSelect('${item.id}', 'fault', ${fIdx})">
-              <span class="opt-badge">${isRight ? '✓' : (isWrong ? '✕' : (fIdx + 1))}</span>
-              <span class="flex-1">${opt}</span>
-            </button>
-          `;
-        }).join('');
-
-        const liabButtons = item.liabilityOptions.map((opt, lIdx) => {
-          const isRight = prog.liabSolved && lIdx === item.correctLiability;
-          const isWrong = prog.wrongLiabs.includes(lIdx);
-          let cls = 'option-btn text-sm';
-          if (isRight) cls += ' is-correct';
-          else if (isWrong) cls += ' is-wrong';
-
-          return `
-            <button type="button" class="${cls}" ${(prog.liabSolved || isWrong) ? 'disabled' : ''} onclick="handleCaseSelect('${item.id}', 'liab', ${lIdx})">
-              <span class="opt-badge">${isRight ? '✓' : (isWrong ? '✕' : (lIdx + 1))}</span>
-              <span class="flex-1">${opt}</span>
-            </button>
-          `;
-        }).join('');
+      const faultButtons = item.faultOptions.map((opt, fIdx) => {
+        const isRight = prog.faultSolved && fIdx === item.correctFault;
+        const isWrong = prog.wrongFaults.includes(fIdx);
+        let cls = 'option-btn text-sm';
+        if (isRight) cls += ' is-correct';
+        else if (isWrong) cls += ' is-wrong';
 
         return `
-          <article class="glass-card p-5 sm:p-6">
-            <div class="flex items-center justify-between gap-2 mb-3">
-              <span class="px-3 py-1 rounded-full text-xs font-extrabold" style="background: rgba(255,94,158,0.16); color: var(--accent-pink);">
-                Tình huống ${idx + 1} / ${CASE_STUDIES_DATA.length}
-              </span>
-              <span class="text-xs font-extrabold" style="color: ${bothSolved ? 'var(--success)' : 'var(--text-muted)'};">
-                ${bothSolved ? '✨ Đã giải quyết trọn vẹn' : 'Chọn đúng cả 2 vế bên dưới'}
-              </span>
-            </div>
-
-            <div class="p-4 rounded-2xl mb-4 text-sm sm:text-base leading-relaxed font-medium" style="background: var(--glass-bg-strong); border: 1px solid var(--glass-border);">
-              ${item.scenario}
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <h4 class="text-xs font-extrabold uppercase tracking-wider mb-2.5" style="color: var(--accent-pink);">1. Xác định hình thức Lỗi</h4>
-                <div class="space-y-2">${faultButtons}</div>
-              </div>
-              <div>
-                <h4 class="text-xs font-extrabold uppercase tracking-wider mb-2.5" style="color: var(--accent-purple);">2. Trách nhiệm pháp lý / Chế tài</h4>
-                <div class="space-y-2">${liabButtons}</div>
-              </div>
-            </div>
-
-            ${bothSolved ? `
-              <div class="exp-drawer mt-4 p-4 rounded-2xl text-sm leading-relaxed" style="background: rgba(52,211,153,0.12); border: 1px solid rgba(52,211,153,0.32);">
-                <strong style="color: var(--success);">✨ Phân tích tình huống:</strong> ${item.explanation}
-              </div>
-            ` : ''}
-          </article>
+          <button type="button" class="${cls}" ${(prog.faultSolved || isWrong) ? 'disabled' : ''} onclick="handleCaseSelect('${item.id}', 'fault', ${fIdx})">
+            <span class="opt-badge">${isRight ? '✓' : (isWrong ? '✕' : (fIdx + 1))}</span>
+            <span class="flex-1">${opt}</span>
+          </button>
         `;
       }).join('');
+
+      const liabButtons = item.liabilityOptions.map((opt, lIdx) => {
+        const isRight = prog.liabSolved && lIdx === item.correctLiability;
+        const isWrong = prog.wrongLiabs.includes(lIdx);
+        let cls = 'option-btn text-sm';
+        if (isRight) cls += ' is-correct';
+        else if (isWrong) cls += ' is-wrong';
+
+        return `
+          <button type="button" class="${cls}" ${(prog.liabSolved || isWrong) ? 'disabled' : ''} onclick="handleCaseSelect('${item.id}', 'liab', ${lIdx})">
+            <span class="opt-badge">${isRight ? '✓' : (isWrong ? '✕' : (lIdx + 1))}</span>
+            <span class="flex-1">${opt}</span>
+          </button>
+        `;
+      }).join('');
+
+      container.innerHTML = `
+        <article class="glass-card p-5 sm:p-7 card-slide-enter">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <span class="px-3 py-1 rounded-full text-xs sm:text-sm font-black text-white" style="background: linear-gradient(135deg, var(--accent-pink), var(--accent-purple));">
+              Tình huống ${idx + 1} / ${CASE_STUDIES_DATA.length}
+            </span>
+            <span class="text-xs font-extrabold" style="color: ${bothSolved ? 'var(--success)' : 'var(--text-muted)'};">
+              ${bothSolved ? '✨ Đã giải quyết trọn vẹn' : 'Chọn đúng cả 2 vế bên dưới'}
+            </span>
+          </div>
+
+          <div class="p-4 rounded-2xl mb-5 text-sm sm:text-base leading-relaxed font-semibold" style="background: var(--glass-bg-strong); border: 1px solid var(--glass-border);">
+            ${item.scenario}
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <h4 class="text-xs font-extrabold uppercase tracking-wider mb-2.5" style="color: var(--accent-pink);">1. Xác định hình thức Lỗi</h4>
+              <div class="space-y-2">${faultButtons}</div>
+            </div>
+            <div>
+              <h4 class="text-xs font-extrabold uppercase tracking-wider mb-2.5" style="color: var(--accent-purple);">2. Trách nhiệm pháp lý / Chế tài</h4>
+              <div class="space-y-2">${liabButtons}</div>
+            </div>
+          </div>
+
+          ${bothSolved ? `
+            <div class="exp-drawer mt-5 p-4 rounded-2xl text-sm leading-relaxed" style="background: rgba(52,211,153,0.12); border: 1px solid rgba(52,211,153,0.32);">
+              <strong style="color: var(--success);">✨ Phân tích tình huống:</strong> ${item.explanation}
+            </div>
+          ` : ''}
+
+          <div class="flex items-center justify-between gap-3 mt-6 pt-4" style="border-top: 1px solid var(--glass-border);">
+            <button type="button" onclick="goToCaseQuestion(${idx - 1})" ${idx === 0 ? 'disabled' : ''}
+              class="pill-btn px-4 sm:px-5 py-2.5 text-xs sm:text-sm font-extrabold ${idx === 0 ? 'opacity-40 cursor-not-allowed' : ''}">
+              ← Tình huống trước
+            </button>
+            <span class="text-xs font-extrabold" style="color: var(--text-muted);">${idx + 1} / ${CASE_STUDIES_DATA.length}</span>
+            <button type="button" onclick="goToCaseQuestion(${idx + 1})" ${idx >= CASE_STUDIES_DATA.length - 1 ? 'disabled' : ''}
+              class="pill-btn ${bothSolved ? 'active' : ''} px-5 sm:px-6 py-2.5 text-xs sm:text-sm font-extrabold ${idx >= CASE_STUDIES_DATA.length - 1 ? 'opacity-40 cursor-not-allowed' : ''}">
+              ${idx >= CASE_STUDIES_DATA.length - 1 ? '🎉 Hết phần tình huống' : 'Tình huống tiếp theo →'}
+            </button>
+          </div>
+        </article>
+      `;
     }
 
     // =========================================================================
-    // 10. INITIALIZATION ON WINDOW LOAD
+    // 10. KEYBOARD ARROWS & INITIALIZATION ON WINDOW LOAD
     // =========================================================================
+    document.addEventListener('keydown', (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      if (e.key === 'ArrowLeft') {
+        if (state.activeTab === 'quiz') goToQuizQuestion(state.quizIndex - 1);
+        else if (state.activeTab === 'exam' && state.exam) goToExamQuestion((state.exam.currentIndex || 0) - 1);
+        else if (state.activeTab === 'fill') goToFillQuestion((state.fillIndex || 0) - 1);
+        else if (state.activeTab === 'cases') goToCaseQuestion((state.caseIndex || 0) - 1);
+      } else if (e.key === 'ArrowRight') {
+        if (state.activeTab === 'quiz') goToQuizQuestion(state.quizIndex + 1);
+        else if (state.activeTab === 'exam' && state.exam) goToExamQuestion((state.exam.currentIndex || 0) + 1);
+        else if (state.activeTab === 'fill') goToFillQuestion((state.fillIndex || 0) + 1);
+        else if (state.activeTab === 'cases') goToCaseQuestion((state.caseIndex || 0) + 1);
+      }
+    });
+
     window.addEventListener('DOMContentLoaded', () => {
       loadState();
       applyTheme();
       updateAudioButtonsUI();
+      updateAutoNextUI();
       initSakuraPetals();
       updateHeaderStats();
       renderQuizView();
